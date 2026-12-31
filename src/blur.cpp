@@ -485,7 +485,11 @@ void BlurEffect::updateBlurRegion(EffectWindow *w)
             data.blurItem = std::make_unique<BackgroundEffectItem>(w->windowItem());
         }
         data.blurItem->setPixelsToExpandRepaintsBelowOpaqueRegions(m_expandSize);
+#if KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 90)
         data.blurItem->setEffectBoundingRect(blurRegion(w).boundingRect());
+#else
+        updateBlurItem(w, data);
+#endif
 #endif
     } else {
         if (auto it = m_windows.find(w); it != m_windows.end()) {
@@ -695,6 +699,68 @@ RegionF BlurEffect::blurRegion(EffectWindow *w) const
     return region;
 }
 
+#if KWIN_VERSION >= KWIN_VERSION_CODE(6, 6, 90)
+/**
+ * Collect the scene area an item tree paints opaquely.
+ * Same rules KWin's WorkspaceScene uses to cull what is below a window.
+ */
+static void addOpaqueRegion(const Item *item, RectF clipBox, BorderRadius clipRadius, RegionF &opaque)
+{
+    if (!item->isVisible() || item->opacity() < 1.0) {
+        return;
+    }
+
+    if (!item->borderRadius().isNull()) {
+        clipBox = item->rect();
+        clipRadius = item->borderRadius();
+    } else if (!clipRadius.isNull()) {
+        clipBox = item->transform().inverted().mapRect(clipBox.translated(-item->position()));
+    }
+
+    RegionF itemOpaque = item->opaque();
+    if (!clipRadius.isNull()) {
+        itemOpaque = clipRadius.clip(itemOpaque, clipBox);
+    }
+    for (const RectF &rect : itemOpaque.rects()) {
+        opaque |= item->mapToScene(rect & item->rect());
+    }
+
+    const auto children = item->childItems();
+    for (const Item *child : children) {
+        addOpaqueRegion(child, clipBox, clipRadius, opaque);
+    }
+}
+
+/**
+ * Whether the window's own opaque content covers everything that would be blurred behind it.
+ */
+bool BlurEffect::isBlurHidden(EffectWindow *w) const
+{
+    RegionF opaque;
+    addOpaqueRegion(w->windowItem(), RectF(), BorderRadius(), opaque);
+    if (opaque.isEmpty()) {
+        return false;
+    }
+
+    RegionF visible = blurRegion(w);
+    visible.translate(w->pos());
+    return (visible - opaque).isEmpty();
+}
+
+/**
+ * The blur item makes KWin repaint the whole blurred area when anything below it changes
+ * and keeps the window from being scanned out directly. Neither is needed for hidden blur.
+ * Growing the item again schedules the repaint that is needed once the blur is revealed.
+ */
+void BlurEffect::updateBlurItem(EffectWindow *w, BlurEffectData &data) const
+{
+    const bool hidden = !data.render.empty() && std::ranges::all_of(data.render, [](const auto &entry) {
+        return entry.second.hidden;
+    });
+    data.blurItem->setEffectBoundingRect(hidden ? RectF() : blurRegion(w).boundingRect());
+}
+#endif
+
 #if KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 90)
 void BlurEffect::prePaintScreen(ScreenPrePaintData &data, std::chrono::milliseconds presentTime)
 #else
@@ -816,6 +882,22 @@ void BlurEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePain
     effects->prePaintWindow(view, w, data);
 #endif
 
+    bool blurHidden = false;
+#if KWIN_VERSION >= KWIN_VERSION_CODE(6, 6, 90)
+    if (const auto it = m_windows.find(w); it != m_windows.end()) {
+        // Other effects may fade, reshape or move the window independently of its opaque region
+        blurHidden = !(data.mask & (PAINT_WINDOW_TRANSLUCENT | PAINT_WINDOW_TRANSFORMED)) && isBlurHidden(w);
+
+        BlurRenderData &renderInfo = it->second.render[view];
+        if (renderInfo.hidden != blurHidden) {
+            // The background is not tracked while hidden, so don't keep textures of it either
+            renderInfo = BlurRenderData{};
+            renderInfo.hidden = blurHidden;
+            updateBlurItem(w, it->second);
+        }
+    }
+#endif
+
     // BBDX change:
     // blurred windows should be painted translucent
     // to avoid issues with repainting because KWin would
@@ -823,7 +905,10 @@ void BlurEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePain
     //
     // Wallpaper mode does not need this because it
     // doesn't rely on blitting
-    if (m_windowManager->windowIsBlurred(w) && m_blurCache->blitMode() != BlitMode::WALLPAPER) {
+    //
+    // Hidden blur is not painted at all, so there KWin
+    // is free to cull what is below the window.
+    if (m_windowManager->windowIsBlurred(w) && m_blurCache->blitMode() != BlitMode::WALLPAPER && !blurHidden) {
         data.setTranslucent();
     }
 }
@@ -921,6 +1006,10 @@ void BlurEffect::blur(const RenderTarget &renderTarget, const RenderViewport &vi
     BlurRenderData &renderInfo = blurInfo.render[m_currentView];
 
     if (!shouldBlur(w, mask, data)) {
+        return;
+    }
+
+    if (renderInfo.hidden && !(mask & (PAINT_WINDOW_TRANSLUCENT | PAINT_WINDOW_TRANSFORMED)) && data.opacity() >= 1.0) {
         return;
     }
 
