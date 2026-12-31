@@ -10,6 +10,8 @@
 #include <effect/effectwindow.h>
 #include <effect/globals.h>
 #include <scene/borderradius.h>
+#include <scene/surfaceitem.h>
+#include <scene/windowitem.h>
 #include <window.h>
 
 #if KWIN_VERSION >= KWIN_VERSION_CODE(6, 5, 80)
@@ -229,6 +231,23 @@ void BBDX::Window::updateForceBlurRegion() {
     triggerBlurRegionUpdate();
 }
 
+bool BBDX::Window::needsShape() const {
+#if KWIN_VERSION >= KWIN_VERSION_CODE(6, 6, 90)
+    if (!blurOriginIs(BlurOrigin::ForcedContent)
+        || m_effectwindow->decoration()
+        || m_isFullScreen
+        || m_maximizedState == MaximizedState::Complete) {
+        return false;
+    }
+
+    // opaque windows have neither
+    const auto surface = m_effectwindow->windowItem()->surfaceItem();
+    return surface && !(KWin::RegionF(surface->rect()) - surface->opaque()).isEmpty();
+#else
+    return false;
+#endif
+}
+
 void BBDX::Window::triggerBlurRegionUpdate() const {
     m_windowManager->triggerBlurRegionUpdate(m_effectwindow);
 }
@@ -323,6 +342,7 @@ bool BBDX::Window::neverForceBlur() const {
         && (layer == KWin::Layer::OverlayLayer || layer == KWin::Layer::ActiveLayer))
         return true;
 
+#if KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 90)
     // Some application-managed popups (notably browser extension panels on Wayland)
     // show up as undecorated Unknown windows with no caption. They don't expose a
     // useful opaque region to the compositor, so force-blurring them produces a
@@ -332,6 +352,7 @@ bool BBDX::Window::neverForceBlur() const {
         && effectwindow()->caption().isEmpty()) {
         return true;
     }
+#endif
 
     // don't touch KWin internal windows
     // this includes the snapping assistant zones

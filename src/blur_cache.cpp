@@ -378,6 +378,14 @@ void BBDX::BlurCache::drawCached(const KWin::RenderViewport &viewport, BBDX::Blu
     const auto &cacheEntry = renderInfo.cache.get();
 
     /**
+     * On-screen paint for windows that draw their own shadow and corners
+     */
+    if (renderInfo.body) {
+        m_effect->windowShapePass()->drawShaped(m_effect->windowManager(), this, *renderInfo.body, cacheEntry, vbo, vertexCount, modulation);
+        goto done;
+    }
+
+    /**
      * Rounded corners on-screen paint
      */
     if (m_effect->roundedCornersPass()->drawRounded(m_effect->windowManager(), this, cacheEntry, vbo, vertexCount, modulation)) {

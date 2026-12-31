@@ -13,7 +13,9 @@
 
 #include "refraction_pass.hpp"
 #include "rounded_corners_pass.hpp"
+#include "window_body.hpp"
 #include "window_manager.hpp"
+#include "window_shape_pass.hpp"
 #include "settings.hpp"
 
 #include <memory>
@@ -35,6 +37,7 @@
 #include <window.h>
 
 #include <QList>
+#include <QThreadPool>
 
 #include <optional>
 #include <unordered_map>
@@ -59,6 +62,9 @@ struct BlurRenderData
     std::vector<std::unique_ptr<GLFramebuffer>> framebuffers;
 
     std::unique_ptr<BBDX::BlurCacheEntry> cache;
+
+    /// To blur only behind the body of the window, if that takes finding out. See WindowShapePass.
+    const BBDX::WindowBody *body = nullptr;
 };
 
 struct BlurEffectData
@@ -74,6 +80,8 @@ struct BlurEffectData
      *  color spaces and even different windows on them
      */
     std::unordered_map<RenderView *, BlurRenderData> render;
+
+    std::unique_ptr<BBDX::WindowBody> body;
 
 #if KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 4)
     ItemEffect windowEffect;
@@ -132,6 +140,7 @@ public:
 public Q_SLOTS:
     void slotWindowAdded(KWin::EffectWindow *w);
     void slotWindowDeleted(KWin::EffectWindow *w);
+    void slotWindowDamaged(KWin::EffectWindow *w);
     void slotViewRemoved(KWin::RenderView *view);
     void slotPropertyNotify(KWin::EffectWindow *w, long atom);
     void setupDecorationConnections(EffectWindow *w);
@@ -233,6 +242,9 @@ private:
 #if !defined(BBDX_X11) && KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 90)
     QMap<EffectWindow *, QMetaObject::Connection> windowContrastChangedConnections;
 #endif
+    // for WindowBody, one after another in the background
+    QThreadPool m_threads;
+
     std::unordered_map<EffectWindow *, BlurEffectData> m_windows;
 
 #if !defined(BBDX_X11) && KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 90)
@@ -255,11 +267,13 @@ private:
     friend void BBDX::BlurCache::flushAccumulatedDirtyRegions(KWin::ScreenPrePaintData &data) const;
     std::unique_ptr<BBDX::RefractionPass> m_refractionPass{};
     std::unique_ptr<BBDX::RoundedCornersPass> m_roundedCornersPass{};
+    std::unique_ptr<BBDX::WindowShapePass> m_windowShapePass{};
 
 public:
     WindowManager* windowManager() const { return m_windowManager.get(); }
     BlurCache* blurCache() const { return m_blurCache.get(); }
     RoundedCornersPass* roundedCornersPass() const { return m_roundedCornersPass.get(); }
+    WindowShapePass* windowShapePass() const { return m_windowShapePass.get(); }
 };
 
 inline bool BlurEffect::provides(Effect::Feature feature)

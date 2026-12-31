@@ -22,5 +22,7 @@
   <file>shaders/upsample_core.frag</file>
   <file>shaders/vertex.vert</file>
   <file>shaders/vertex_core.vert</file>
+  <file>shaders/window_shape.frag</file>
+  <file>shaders/window_shape_core.frag</file>
 </qresource>
 </RCC>

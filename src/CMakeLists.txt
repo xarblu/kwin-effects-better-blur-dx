@@ -4,13 +4,19 @@ set(better_blur_dx_SOURCES
     blur.cpp
     blur.qrc
     blur_cache.cpp
+    body_mask.cpp
     main.cpp
     refraction_pass.cpp
     rounded_corners_pass.cpp
     utils.cpp
     window.cpp
+    window_body.cpp
     window_manager.cpp
+    window_shape_pass.cpp
 )
+
+# Processes whole pictures, vectorizing that makes it several times as fast
+set_source_files_properties(body_mask.cpp PROPERTIES COMPILE_OPTIONS -O3)
 
 kconfig_add_kcfg_files(better_blur_dx_SOURCES
     blurconfig.kcfgc
