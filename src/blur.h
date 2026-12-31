@@ -59,6 +59,9 @@ struct BlurRenderData
     std::vector<std::unique_ptr<GLFramebuffer>> framebuffers;
 
     std::unique_ptr<BBDX::BlurCacheEntry> cache;
+
+    /// The window itself is opaque everywhere it would be blurred, see BlurEffect::isBlurHidden()
+    bool hidden = false;
 };
 
 struct BlurEffectData
@@ -143,6 +146,10 @@ private:
     bool decorationSupportsBlurBehind(const EffectWindow *w) const;
     bool shouldBlur(const EffectWindow *w, int mask, const WindowPaintData &data) const;
     void updateBlurRegion(EffectWindow *w);
+#if KWIN_VERSION >= KWIN_VERSION_CODE(6, 6, 90)
+    bool isBlurHidden(EffectWindow *w) const;
+    void updateBlurItem(EffectWindow *w, BlurEffectData &data) const;
+#endif
     void blur(const RenderTarget &renderTarget, const RenderViewport &viewport, EffectWindow *w, int mask, const Region &deviceRegion, WindowPaintData &data);
     GLTexture *ensureNoiseTexture();
 
