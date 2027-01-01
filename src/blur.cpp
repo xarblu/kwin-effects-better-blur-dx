@@ -219,6 +219,12 @@ BlurEffect::BlurEffect()
         return;
     }
 
+    m_windowShapePass = BBDX::WindowShapePass::create();
+    if (!m_windowShapePass) {
+        qCWarning(KWIN_BLUR) << BBDX::LOG_PREFIX << "Failed to create WindowShapePass";
+        return;
+    }
+
     initBlurStrengthValues();
     reconfigure(ReconfigureAll);
 
@@ -258,6 +264,9 @@ BlurEffect::BlurEffect()
     waylandServer()->backgroundEffectManager()->addBlurCapability();
 #endif
 
+    m_threads.setMaxThreadCount(1);
+    m_threads.setThreadPriority(QThread::LowPriority);
+
     connect(effects, &EffectsHandler::windowAdded, this, &BlurEffect::slotWindowAdded);
     connect(effects, &EffectsHandler::windowDeleted, this, &BlurEffect::slotWindowDeleted);
 #if defined(BBDX_X11)
@@ -281,6 +290,13 @@ BlurEffect::BlurEffect()
 
 BlurEffect::~BlurEffect()
 {
+    // They run code of this plugin and report back to this object
+    effects->makeOpenGLContextCurrent();
+    for (auto &[_, data] : m_windows) {
+        data.body.reset();
+    }
+    m_threads.waitForDone();
+
 #if !defined(BBDX_X11) && KWIN_VERSION < KWIN_VERSION_CODE(6, 6, 90)
     // When compositing is restarted, avoid removing the manager immediately.
     if (s_blurManager) {
@@ -497,6 +513,8 @@ void BlurEffect::updateBlurRegion(EffectWindow *w)
 
 void BlurEffect::slotWindowAdded(EffectWindow *w)
 {
+    connect(w, &EffectWindow::windowDamaged, this, &BlurEffect::slotWindowDamaged);
+
     SurfaceInterface *surf = w->surface();
 
     if (surf) {
@@ -524,6 +542,15 @@ void BlurEffect::slotWindowAdded(EffectWindow *w)
     });
 
     updateBlurRegion(w);
+}
+
+void BlurEffect::slotWindowDamaged(EffectWindow *w)
+{
+    if (auto it = m_windows.find(w); it != m_windows.end()) {
+        if (it->second.body) {
+            it->second.body->invalidate();
+        }
+    }
 }
 
 void BlurEffect::slotWindowDeleted(EffectWindow *w)
@@ -1087,6 +1114,20 @@ void BlurEffect::blur(const RenderTarget &renderTarget, const RenderViewport &vi
         return;
     }
 #endif
+
+    // BBDX:
+    renderInfo.body = nullptr;
+    if (m_windowManager->windowNeedsShape(w)) {
+        if (!blurInfo.body) {
+            blurInfo.body = std::make_unique<BBDX::WindowBody>(w, this, &m_threads);
+        }
+        blurInfo.body->update();
+        if (!blurInfo.body->failed()) {
+            renderInfo.body = blurInfo.body.get();
+        }
+    } else {
+        blurInfo.body.reset();
+    }
 
     // Upload the geometry: the first 6 vertices are used when downsampling and upsampling offscreen,
     // the remaining vertices are used when rendering on the screen.

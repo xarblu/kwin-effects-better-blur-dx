@@ -147,6 +147,7 @@ public:
      * or empty if unmanaged
      */
     KWin::BorderRadius getEffectiveBorderRadius(const KWin::EffectWindow *w) const;
+    bool windowNeedsShape(const KWin::EffectWindow *w) const;
 
     /**
      * Get effective blur opacity for requested window

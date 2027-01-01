@@ -148,6 +148,12 @@ public:
     bool isBlurFullyCovered() const { return m_isBlurFullyCovered; }
 
     /**
+     * Whether force blur has to look at the contents of this window to blur
+     * only behind the window itself, because it draws its own corners or shadow
+     */
+    bool needsShape() const;
+
+    /**
      * reconfigure hook
      */
     void reconfigure();

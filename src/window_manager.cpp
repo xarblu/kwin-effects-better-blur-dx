@@ -319,6 +319,11 @@ void BBDX::WindowManager::getFinalBlurRegion(const KWin::EffectWindow *w, std::o
     window->getFinalBlurRegion(content, frame);
 }
 
+bool BBDX::WindowManager::windowNeedsShape(const KWin::EffectWindow *w) const {
+    const auto window = findWindow(w);
+    return window && window->needsShape();
+}
+
 KWin::BorderRadius BBDX::WindowManager::getEffectiveBorderRadius(const KWin::EffectWindow *w) const {
     const auto window = findWindow(w);
 
